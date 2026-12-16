@@ -1,0 +1,269 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { build, BuildError } = require('../src/builder');
+
+const PROJECT = path.resolve(__dirname, '..');
+
+function tempDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'my-blog-test-'));
+}
+
+/** 실제 템플릿과 설정을 복사한 임시 프로젝트에 원하는 글만 넣는다. */
+function makeProject(posts, { images = [] } = {}) {
+  const dir = tempDir();
+  fs.cpSync(path.join(PROJECT, 'templates'), path.join(dir, 'templates'), { recursive: true });
+  fs.copyFileSync(path.join(PROJECT, 'blog.config.json'), path.join(dir, 'blog.config.json'));
+  fs.mkdirSync(path.join(dir, 'posts'));
+  fs.mkdirSync(path.join(dir, 'static', 'images'), { recursive: true });
+  for (const [name, content] of Object.entries(posts)) fs.writeFileSync(path.join(dir, 'posts', name), content);
+  for (const name of images) fs.writeFileSync(path.join(dir, 'static', 'images', name), '');
+  return dir;
+}
+
+function listFiles(dir) {
+  return fs
+    .readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.relative(dir, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
+    .sort();
+}
+
+// ---------------------------------------------------------------------------
+// 실제 프로젝트 글로 빌드
+// ---------------------------------------------------------------------------
+
+test('실제 프로젝트: 만들어지는 파일 목록', (t) => {
+  const out = tempDir();
+  t.after(() => fs.rmSync(out, { recursive: true, force: true }));
+  const result = build({ rootDir: PROJECT, outDir: out });
+
+  assert.equal(result.posts, 2);
+  assert.equal(result.drafts, 1);
+  assert.deepEqual(result.warnings, []);
+  assert.deepEqual(listFiles(out), [
+    '404.html',
+    'css/style.css',
+    'favicon.svg',
+    'images/sample.svg',
+    'index.html',
+    'js/theme.js',
+    'posts/hello.html',
+    'posts/markdown-guide.html',
+    'tags/마크다운.html',
+    'tags/블로그.html',
+    'tags/일상.html',
+  ]);
+});
+
+test('실제 프로젝트: 초안 제외, 날짜 대체, 최신순, 경로 맞춤', (t) => {
+  const out = tempDir();
+  t.after(() => fs.rmSync(out, { recursive: true, force: true }));
+  build({ rootDir: PROJECT, outDir: out });
+  const read = (file) => fs.readFileSync(path.join(out, file), 'utf8');
+
+  const index = read('index.html');
+  assert.ok(!index.includes('초안'), '초안이 목록에 나오면 안 된다');
+  assert.ok(index.indexOf('markdown-guide.html') < index.indexOf('hello.html'), '최신 글이 먼저');
+  assert.match(index, /href="css\/style\.css"/);
+
+  const guide = read('posts/markdown-guide.html');
+  assert.match(guide, /<time datetime="2026-12-14">2026년 12월 14일<\/time>/, '파일 이름의 날짜');
+  assert.match(guide, /<img src="\.\.\/images\/sample\.svg"/, '이미지 경로를 글 위치에 맞춤');
+  assert.match(guide, /href="\.\.\/css\/style\.css"/);
+  assert.match(guide, /<title>마크다운 작성 가이드 \| 내 블로그<\/title>/);
+  assert.match(guide, /© \d{4} SongSY/);
+});
+
+test('다크 모드: 저장된 선택을 CSS보다 먼저 적용하고, 버튼과 스크립트가 있다', (t) => {
+  const out = tempDir();
+  t.after(() => fs.rmSync(out, { recursive: true, force: true }));
+  build({ rootDir: PROJECT, outDir: out });
+  for (const file of ['index.html', 'posts/hello.html', 'tags/일상.html']) {
+    const html = fs.readFileSync(path.join(out, file), 'utf8');
+    const headScript = html.indexOf("localStorage.getItem('theme')");
+    const stylesheet = html.indexOf('rel="stylesheet"');
+    assert.ok(headScript !== -1 && headScript < stylesheet, `${file}: 깜빡임 방지 스크립트가 CSS보다 앞에 있어야 한다`);
+    assert.ok(headScript < html.indexOf('</head>'), `${file}: 깜빡임 방지 스크립트는 <head> 안에 있어야 한다`);
+    assert.match(html, /<button class="theme-toggle" type="button"[^>]*hidden>/, `${file}: 버튼은 JS가 켤 때까지 숨김`);
+    assert.match(html, /<script src="(\.\.\/)?js\/theme\.js" defer><\/script>/);
+  }
+});
+
+test('링크 미리보기 메타 태그: 절대 주소, 글 정보, 한글 주소 인코딩', (t) => {
+  const out = tempDir();
+  t.after(() => fs.rmSync(out, { recursive: true, force: true }));
+  build({ rootDir: PROJECT, outDir: out });
+  const read = (file) => fs.readFileSync(path.join(out, file), 'utf8');
+  const site = 'https://songsoyoung.github.io/01_my-blog/';
+
+  const post = read('posts/hello.html');
+  assert.match(post, new RegExp(`<link rel="canonical" href="${site}posts/hello\\.html">`));
+  assert.match(post, /<meta property="og:title" content="첫 번째 글, 블로그를 시작합니다">/);
+  assert.match(post, /<meta property="og:type" content="article">/);
+  assert.match(post, /<meta property="og:description" content="Claude Code와 함께/);
+  assert.match(post, /<meta property="article:published_time" content="2026-12-11">/);
+  assert.match(post, /<meta property="article:tag" content="일상">/);
+  assert.match(post, /<meta property="og:locale" content="ko_KR">/);
+
+  const home = read('index.html');
+  assert.match(home, new RegExp(`<meta property="og:url" content="${site}index\\.html">`));
+  assert.match(home, /<meta property="og:type" content="website">/);
+
+  const tag = read('tags/일상.html');
+  assert.match(tag, new RegExp(`<link rel="canonical" href="${site}tags/${encodeURIComponent('일상')}\\.html">`));
+});
+
+test('404 페이지: 사이트 최상위 기준 주소, 검색 제외, 홈 링크', (t) => {
+  const out = tempDir();
+  t.after(() => fs.rmSync(out, { recursive: true, force: true }));
+  build({ rootDir: PROJECT, outDir: out });
+  const html = fs.readFileSync(path.join(out, '404.html'), 'utf8');
+  const base = html.indexOf('<base href="/01_my-blog/">');
+  assert.ok(base !== -1 && base < html.indexOf('rel="stylesheet"'), '<base>는 CSS 링크보다 앞에 있어야 한다');
+  assert.match(html, /<meta name="robots" content="noindex">/);
+  assert.ok(!html.includes('rel="canonical"'));
+  assert.match(html, /<a href="index\.html">← 홈으로 가기<\/a>/);
+});
+
+test('siteUrl이 올바르지 않으면 오류, 없으면 절대 주소만 빠진다', (t) => {
+  const dir = makeProject({ '2026-01-01-a.md': '---\ntitle: A\n---\n본문' });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const configFile = path.join(dir, 'blog.config.json');
+  const config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+
+  fs.writeFileSync(configFile, JSON.stringify({ ...config, siteUrl: 'songsoyoung.github.io' }));
+  assert.throws(() => build({ rootDir: dir }), /siteUrl/);
+
+  fs.writeFileSync(configFile, JSON.stringify({ ...config, siteUrl: '' }));
+  build({ rootDir: dir });
+  const post = fs.readFileSync(path.join(dir, 'dist/posts/a.html'), 'utf8');
+  assert.ok(!post.includes('og:url') && !post.includes('canonical'));
+  assert.match(fs.readFileSync(path.join(dir, 'dist/404.html'), 'utf8'), /<base href="\/">/);
+});
+
+test('실제 프로젝트: 모든 링크와 이미지가 실제 파일을 가리킨다 (더블클릭으로 열리는지)', (t) => {
+  const out = tempDir();
+  t.after(() => fs.rmSync(out, { recursive: true, force: true }));
+  build({ rootDir: PROJECT, outDir: out });
+
+  const broken = [];
+  for (const file of listFiles(out).filter((f) => f.endsWith('.html'))) {
+    // 404.html의 <base href="/01_my-blog/">는 의도한 절대 경로이므로 검사에서 뺀다 (따로 테스트함)
+    const html = fs.readFileSync(path.join(out, file), 'utf8').replace(/<base href="[^"]*">/, '');
+    for (const [, url] of html.matchAll(/(?:href|src)="([^"]*)"/g)) {
+      if (/^(https?:|mailto:|#)/.test(url)) continue;
+      if (url.startsWith('/')) {
+        broken.push(`${file}: 절대 경로 ${url} (file://에서 깨짐)`);
+        continue;
+      }
+      // 404.html은 <base>로 사이트 최상위를 기준으로 삼는다
+      const baseDir = file === '404.html' ? '' : path.dirname(file);
+      const target = path.join(out, baseDir, decodeURI(url.split('#')[0]));
+      if (!fs.existsSync(target)) broken.push(`${file}: ${url}`);
+    }
+  }
+  assert.deepEqual(broken, []);
+});
+
+// ---------------------------------------------------------------------------
+// 규칙별 확인 (임시 프로젝트)
+// ---------------------------------------------------------------------------
+
+test('다른 글을 .md 파일 이름으로 링크하면 글 주소로 바뀐다', (t) => {
+  const dir = makeProject({
+    '2026-01-01-a.md': '---\ntitle: A\n---\n[B 보기](2026-01-02-b.md#끝)',
+    '2026-01-02-b.md': '---\ntitle: B\n---\n본문',
+  });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  build({ rootDir: dir });
+  const a = fs.readFileSync(path.join(dir, 'dist/posts/a.html'), 'utf8');
+  assert.match(a, /<a href="\.\.\/posts\/b\.html#끝">B 보기<\/a>/);
+});
+
+test('slug를 지정하면 그 이름으로 주소를 만든다', (t) => {
+  const dir = makeProject({ '2026-01-01-긴-이름.md': '---\ntitle: A\nslug: short\n---\n본문' });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  build({ rootDir: dir });
+  assert.ok(fs.existsSync(path.join(dir, 'dist/posts/short.html')));
+});
+
+test('description이 없으면 첫 문단으로 요약을 만든다', (t) => {
+  const dir = makeProject({ '2026-01-01-a.md': '---\ntitle: A\n---\n# 제목\n\n**첫** 문단입니다.\n\n둘째 문단' });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  build({ rootDir: dir });
+  const index = fs.readFileSync(path.join(dir, 'dist/index.html'), 'utf8');
+  assert.match(index, /<p class="post-item-description">첫 문단입니다\.<\/p>/);
+});
+
+test('제목에 HTML 기호가 있어도 이스케이프한다', (t) => {
+  const dir = makeProject({ '2026-01-01-a.md': '---\ntitle: "<b>A</b> & B"\n---\n본문' });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  build({ rootDir: dir });
+  const post = fs.readFileSync(path.join(dir, 'dist/posts/a.html'), 'utf8');
+  assert.match(post, /<h1 class="post-title">&lt;b&gt;A&lt;\/b&gt; &amp; B<\/h1>/);
+});
+
+test('없는 이미지와 없는 글 링크는 경고로 알려 준다', (t) => {
+  const dir = makeProject({ '2026-01-01-a.md': '---\ntitle: A\n---\n![x](images/none.png) [y](없는글.md)' });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const result = build({ rootDir: dir });
+  assert.equal(result.warnings.length, 2);
+  assert.match(result.warnings[0], /posts\/2026-01-01-a\.md: 이미지 'images\/none\.png'/);
+  assert.match(result.warnings[1], /링크한 글 '없는글\.md'/);
+});
+
+// ---------------------------------------------------------------------------
+// 오류
+// ---------------------------------------------------------------------------
+
+test('오류는 파일 이름과 함께 한꺼번에 알려 주고, dist는 그대로 둔다', (t) => {
+  const dir = makeProject({
+    'no-title.md': '---\ndate: 2026-01-01\n---\n본문',
+    'no-date.md': '---\ntitle: 날짜 없음\n---\n본문',
+    '2026-02-30-bad-date.md': '---\ntitle: 없는 날짜\n---\n본문',
+    '2026-01-01-same.md': '---\ntitle: 하나\n---\n',
+    '2026-01-02-same.md': '---\ntitle: 둘\n---\n',
+    'broken.md': '---\ntitle: 닫는 줄 없음\n본문',
+  });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const sentinel = path.join(dir, 'dist', 'keep.txt');
+  fs.mkdirSync(path.dirname(sentinel));
+  fs.writeFileSync(sentinel, '이전 빌드');
+
+  assert.throws(
+    () => build({ rootDir: dir }),
+    (error) => {
+      assert.ok(error instanceof BuildError);
+      const all = error.errors.join('\n');
+      assert.match(all, /posts\/no-title\.md: 'title'/);
+      assert.match(all, /posts\/no-date\.md: 'date'가 없습니다/);
+      assert.match(all, /posts\/2026-02-30-bad-date\.md: 날짜 '2026-02-30'/);
+      assert.match(all, /posts\/2026-01-02-same\.md: 주소 이름 'same'가 .*2026-01-01-same\.md/);
+      assert.match(all, /posts\/broken\.md: .*닫는 '---'/);
+      assert.equal(error.errors.length, 5);
+      return true;
+    }
+  );
+  assert.ok(fs.existsSync(sentinel), '오류가 나면 이전 dist가 남아 있어야 한다');
+});
+
+test('결과 폴더가 프로젝트 폴더나 원고 폴더와 겹치면 거부한다', (t) => {
+  const dir = makeProject({});
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  assert.throws(() => build({ rootDir: dir, outDir: '.' }), /프로젝트 폴더/);
+  assert.throws(() => build({ rootDir: dir, outDir: 'posts' }), /postsDir/);
+  assert.ok(fs.existsSync(path.join(dir, 'posts')));
+});
+
+test('글이 하나도 없어도 빌드된다', (t) => {
+  const dir = makeProject({});
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const result = build({ rootDir: dir });
+  assert.equal(result.posts, 0);
+  assert.match(fs.readFileSync(path.join(dir, 'dist/index.html'), 'utf8'), /아직 글이 없습니다/);
+});

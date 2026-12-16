@@ -1,0 +1,60 @@
+# 블로그 자동 배포
+#   main 브랜치에 push하면: 테스트 → 빌드 → GitHub Pages에 공개
+#   테스트나 빌드가 실패하면 배포하지 않는다 (이전에 공개된 사이트가 그대로 유지된다)
+#   저장소의 Actions 탭에서 진행 상황과 오류를 볼 수 있다
+
+name: 블로그 배포
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # Actions 탭에서 손으로 다시 실행할 수 있게
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 연달아 push해도 배포는 하나씩 차례로 진행한다
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: 테스트와 빌드
+    runs-on: ubuntu-latest
+    steps:
+      - name: 저장소 내려받기
+        uses: actions/checkout@v5
+
+      - name: Node.js 준비
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: 테스트
+        run: node --test
+
+      - name: 빌드
+        run: node build.js
+
+      - name: Pages 설정 확인
+        uses: actions/configure-pages@v5
+
+      - name: 결과물(dist) 올리기
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+
+  deploy:
+    name: 공개
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: GitHub Pages에 배포
+        id: deployment
+        uses: actions/deploy-pages@v4

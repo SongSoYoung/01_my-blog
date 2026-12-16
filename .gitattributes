@@ -1,0 +1,9 @@
+# 줄바꿈을 LF로 통일한다 (Windows에서 쓰고 GitHub의 Linux 서버에서 빌드하므로)
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
