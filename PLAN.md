@@ -178,6 +178,26 @@ draft: false
   - 모든 경로가 상대 경로라서 어느 쪽이든 그대로 동작한다. RSS와 사이트맵에 넣을 절대 주소만 `blog.config.json`의 `siteUrl`에 적는다.
 - **커밋 작성자 정보:** 개인 이메일이 공개되지 않도록 GitHub의 가림용 주소(`아이디@users.noreply.github.com`)를 쓰는 것을 권장한다.
 
+### 12-1. 새 글 테스트 및 배포 순서
+
+프로젝트 폴더(`D:\50_Claude\11_VSCode_Code\01_my-blog`)의 터미널에서 아래 순서로 실행한다.
+
+```
+node build.js --watch        ← 미리보기로 글 확인 (확인 후 Ctrl+C로 종료)
+git status                   ← 올라갈 파일 확인
+git add posts/
+git commit -m "새 글: 제목"
+git push
+```
+
+- **이미지를 추가한 경우:** `static/` 폴더에 넣은 이미지도 함께 올려야 한다. 빠뜨리면 블로그에서 이미지가 깨진다.
+  ```
+  git add posts/ static/
+  ```
+- push하면 GitHub Actions가 테스트와 빌드를 실행하고 1~2분 뒤 블로그에 반영된다. 내 PC에서 `dist/`를 올릴 필요는 없다.
+- 글에 오류가 있으면(제목 누락, 날짜 형식 오류 등) 빌드가 실패하고 블로그는 이전 상태를 유지한다. 저장소의 **Actions** 탭에서 오류 내용을 확인한다.
+- `draft: true`인 글은 push해도 블로그에 나오지 않는다. 단, 저장소가 공개라서 원고 파일은 GitHub에서 보인다.
+
 ## 13. 확인 사항 정리 (2026-12-16, 계획 확정)
 
 1. ~~Git 설치~~: 완료. 로컬 저장소를 만들고 원격 저장소를 연결했다(`origin`, 브랜치 `main`).
