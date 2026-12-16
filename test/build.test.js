@@ -33,14 +33,76 @@ function listFiles(dir) {
     .sort();
 }
 
+/**
+ * 예시 글 사본(test/fixtures/posts)과 실제 템플릿·static·설정으로 빌드한다.
+ * posts/ 폴더에 글을 추가하거나 지워도 이 테스트들은 영향을 받지 않는다.
+ */
+function buildSample(t) {
+  const dir = tempDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const name of ['templates', 'static']) {
+    fs.cpSync(path.join(PROJECT, name), path.join(dir, name), { recursive: true });
+  }
+  fs.cpSync(path.join(__dirname, 'fixtures', 'posts'), path.join(dir, 'posts'), { recursive: true });
+  fs.copyFileSync(path.join(PROJECT, 'blog.config.json'), path.join(dir, 'blog.config.json'));
+  const out = path.join(dir, 'dist');
+  return { out, result: build({ rootDir: dir, outDir: out }) };
+}
+
+/** 모든 HTML의 상대 링크와 이미지가 실제 파일을 가리키는지 검사해 깨진 것을 돌려준다. */
+function findBrokenLinks(out) {
+  const broken = [];
+  for (const file of listFiles(out).filter((f) => f.endsWith('.html'))) {
+    // 404.html의 <base href="/01_my-blog/">는 의도한 절대 경로이므로 검사에서 뺀다 (따로 테스트함)
+    const html = fs.readFileSync(path.join(out, file), 'utf8').replace(/<base href="[^"]*">/, '');
+    for (const [, url] of html.matchAll(/(?:href|src)="([^"]*)"/g)) {
+      if (/^(https?:|mailto:|#)/.test(url)) continue;
+      if (url.startsWith('/')) {
+        broken.push(`${file}: 절대 경로 ${url} (file://에서 깨짐)`);
+        continue;
+      }
+      // 404.html은 <base>로 사이트 최상위를 기준으로 삼는다
+      const baseDir = file === '404.html' ? '' : path.dirname(file);
+      const target = path.join(out, baseDir, decodeURI(url.split('#')[0]));
+      if (!fs.existsSync(target)) broken.push(`${file}: ${url}`);
+    }
+  }
+  return broken;
+}
+
 // ---------------------------------------------------------------------------
-// 실제 프로젝트 글로 빌드
+// 실제 posts/ 폴더: 글 개수와 내용에 상관없이 지켜야 할 것만 확인
 // ---------------------------------------------------------------------------
 
-test('실제 프로젝트: 만들어지는 파일 목록', (t) => {
+test('실제 posts/: 오류와 경고 없이 빌드되고, 공개 글마다 페이지가 하나씩 생긴다', (t) => {
   const out = tempDir();
   t.after(() => fs.rmSync(out, { recursive: true, force: true }));
   const result = build({ rootDir: PROJECT, outDir: out });
+
+  assert.deepEqual(result.warnings, []);
+  const mdCount = fs.readdirSync(path.join(PROJECT, 'posts')).filter((f) => f.endsWith('.md')).length;
+  assert.equal(result.posts + result.drafts, mdCount);
+
+  const files = listFiles(out);
+  for (const required of ['404.html', 'index.html', 'css/style.css', 'js/theme.js', 'favicon.svg']) {
+    assert.ok(files.includes(required), `${required}가 있어야 한다`);
+  }
+  assert.equal(files.filter((f) => /^posts\/[^/]+\.html$/.test(f)).length, result.posts);
+});
+
+test('실제 posts/: 모든 링크와 이미지가 실제 파일을 가리킨다 (더블클릭으로 열리는지)', (t) => {
+  const out = tempDir();
+  t.after(() => fs.rmSync(out, { recursive: true, force: true }));
+  build({ rootDir: PROJECT, outDir: out });
+  assert.deepEqual(findBrokenLinks(out), []);
+});
+
+// ---------------------------------------------------------------------------
+// 예시 글 사본(test/fixtures/posts)으로 빌드
+// ---------------------------------------------------------------------------
+
+test('예시 글: 만들어지는 파일 목록', (t) => {
+  const { out, result } = buildSample(t);
 
   assert.equal(result.posts, 2);
   assert.equal(result.drafts, 1);
@@ -60,10 +122,8 @@ test('실제 프로젝트: 만들어지는 파일 목록', (t) => {
   ]);
 });
 
-test('실제 프로젝트: 초안 제외, 날짜 대체, 최신순, 경로 맞춤', (t) => {
-  const out = tempDir();
-  t.after(() => fs.rmSync(out, { recursive: true, force: true }));
-  build({ rootDir: PROJECT, outDir: out });
+test('예시 글: 초안 제외, 날짜 대체, 최신순, 경로 맞춤', (t) => {
+  const { out } = buildSample(t);
   const read = (file) => fs.readFileSync(path.join(out, file), 'utf8');
 
   const index = read('index.html');
@@ -80,9 +140,7 @@ test('실제 프로젝트: 초안 제외, 날짜 대체, 최신순, 경로 맞�
 });
 
 test('다크 모드: 저장된 선택을 CSS보다 먼저 적용하고, 버튼과 스크립트가 있다', (t) => {
-  const out = tempDir();
-  t.after(() => fs.rmSync(out, { recursive: true, force: true }));
-  build({ rootDir: PROJECT, outDir: out });
+  const { out } = buildSample(t);
   for (const file of ['index.html', 'posts/hello.html', 'tags/일상.html']) {
     const html = fs.readFileSync(path.join(out, file), 'utf8');
     const headScript = html.indexOf("localStorage.getItem('theme')");
@@ -95,9 +153,7 @@ test('다크 모드: 저장된 선택을 CSS보다 먼저 적용하고, 버튼�
 });
 
 test('링크 미리보기 메타 태그: 절대 주소, 글 정보, 한글 주소 인코딩', (t) => {
-  const out = tempDir();
-  t.after(() => fs.rmSync(out, { recursive: true, force: true }));
-  build({ rootDir: PROJECT, outDir: out });
+  const { out } = buildSample(t);
   const read = (file) => fs.readFileSync(path.join(out, file), 'utf8');
   const site = 'https://songsoyoung.github.io/01_my-blog/';
 
@@ -119,9 +175,7 @@ test('링크 미리보기 메타 태그: 절대 주소, 글 정보, 한글 주�
 });
 
 test('404 페이지: 사이트 최상위 기준 주소, 검색 제외, 홈 링크', (t) => {
-  const out = tempDir();
-  t.after(() => fs.rmSync(out, { recursive: true, force: true }));
-  build({ rootDir: PROJECT, outDir: out });
+  const { out } = buildSample(t);
   const html = fs.readFileSync(path.join(out, '404.html'), 'utf8');
   const base = html.indexOf('<base href="/01_my-blog/">');
   assert.ok(base !== -1 && base < html.indexOf('rel="stylesheet"'), '<base>는 CSS 링크보다 앞에 있어야 한다');
@@ -146,28 +200,9 @@ test('siteUrl이 올바르지 않으면 오류, 없으면 절대 주소만 빠�
   assert.match(fs.readFileSync(path.join(dir, 'dist/404.html'), 'utf8'), /<base href="\/">/);
 });
 
-test('실제 프로젝트: 모든 링크와 이미지가 실제 파일을 가리킨다 (더블클릭으로 열리는지)', (t) => {
-  const out = tempDir();
-  t.after(() => fs.rmSync(out, { recursive: true, force: true }));
-  build({ rootDir: PROJECT, outDir: out });
-
-  const broken = [];
-  for (const file of listFiles(out).filter((f) => f.endsWith('.html'))) {
-    // 404.html의 <base href="/01_my-blog/">는 의도한 절대 경로이므로 검사에서 뺀다 (따로 테스트함)
-    const html = fs.readFileSync(path.join(out, file), 'utf8').replace(/<base href="[^"]*">/, '');
-    for (const [, url] of html.matchAll(/(?:href|src)="([^"]*)"/g)) {
-      if (/^(https?:|mailto:|#)/.test(url)) continue;
-      if (url.startsWith('/')) {
-        broken.push(`${file}: 절대 경로 ${url} (file://에서 깨짐)`);
-        continue;
-      }
-      // 404.html은 <base>로 사이트 최상위를 기준으로 삼는다
-      const baseDir = file === '404.html' ? '' : path.dirname(file);
-      const target = path.join(out, baseDir, decodeURI(url.split('#')[0]));
-      if (!fs.existsSync(target)) broken.push(`${file}: ${url}`);
-    }
-  }
-  assert.deepEqual(broken, []);
+test('예시 글: 모든 링크와 이미지가 실제 파일을 가리킨다', (t) => {
+  const { out } = buildSample(t);
+  assert.deepEqual(findBrokenLinks(out), []);
 });
 
 // ---------------------------------------------------------------------------
