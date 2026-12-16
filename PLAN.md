@@ -184,6 +184,7 @@ draft: false
 
 ```
 node build.js --watch        ← 미리보기로 글 확인 (확인 후 Ctrl+C로 종료)
+node --test                  ← 테스트 통과 여부 확인 (fail 0 이어야 push)
 git status                   ← 올라갈 파일 확인
 git add posts/
 git commit -m "새 글: 제목"
@@ -194,6 +195,7 @@ git push
   ```
   git add posts/ static/
   ```
+- **테스트 확인:** `node --test` 결과 끝의 `ℹ fail 0`을 확인한다. 실패(✖)가 있으면 GitHub에서도 같은 테스트가 실패해 배포가 멈추므로, 원인을 고친 뒤 push한다. 테스트는 빌드 오류, 깨진 링크, 없는 이미지를 잡아 주지만 화면 모양과 오타는 확인하지 못하므로 미리보기도 함께 본다.
 - push하면 GitHub Actions가 테스트와 빌드를 실행하고 1~2분 뒤 블로그에 반영된다. 내 PC에서 `dist/`를 올릴 필요는 없다.
 - 글에 오류가 있으면(제목 누락, 날짜 형식 오류 등) 빌드가 실패하고 블로그는 이전 상태를 유지한다. 저장소의 **Actions** 탭에서 오류 내용을 확인한다.
 - `draft: true`인 글은 push해도 블로그에 나오지 않는다. 단, 저장소가 공개라서 원고 파일은 GitHub에서 보인다.
