@@ -9,6 +9,7 @@
  *   static/     ─┘    dist/posts/<slug>.html     (글)
  *                     dist/tags/<태그>.html       (태그별 목록)
  *                     dist/<파일 이름>.html       (소개 같은 고정 페이지)
+ *                     dist/rss.xml, sitemap.xml  (siteUrl이 있을 때)
  *                     dist/css, js, images ...   (static/ 복사)
  *
  * 원칙
@@ -22,6 +23,7 @@ const path = require('node:path');
 const { parseFrontMatter } = require('./frontmatter');
 const { renderMarkdown, escapeHtml } = require('./markdown');
 const { renderTemplate } = require('./template');
+const { renderRss, renderSitemap, absoluteUrl } = require('./feeds');
 
 const TEMPLATE_NAMES = ['base', 'index', 'post', 'page', 'tag', 'post-item', '404'];
 const DATE_PREFIX = /^(\d{4}-\d{2}-\d{2})-(.+)$/;
@@ -383,14 +385,15 @@ function renderPostNav(newer, older, root) {
   );
 }
 
-/** 꼬리말의 고정 페이지 링크 */
-function renderFooterNav(sitePages, root, currentFile) {
-  if (!sitePages.length) return '';
+/** 꼬리말의 고정 페이지와 RSS 링크 */
+function renderFooterNav(config, sitePages, root, currentFile) {
   const links = sitePages.map((page) => {
     const file = `${page.slug}.html`;
     const current = file === currentFile ? ' aria-current="page"' : '';
     return `<a href="${escapeHtml(root + file)}"${current}>${escapeHtml(page.title)}</a>`;
   });
+  if (config.siteUrl) links.push(`<a href="${root}rss.xml">RSS</a>`);
+  if (!links.length) return '';
   return `<nav class="footer-nav" aria-label="꼬리말 메뉴">${links.join('')}</nav>`;
 }
 
@@ -401,7 +404,7 @@ function renderFooterNav(sitePages, root, currentFile) {
 function renderMetaTags(config, { file, title, description, type, published, tags = [], noindex = false }) {
   const tag = (attr, key, value) => `<meta ${attr}="${key}" content="${escapeHtml(value)}">`;
   const lines = [];
-  const url = config.siteUrl && !noindex ? new URL(file, config.siteUrl).href : '';
+  const url = config.siteUrl && !noindex ? absoluteUrl(config, file) : '';
 
   if (noindex) lines.push('<meta name="robots" content="noindex">');
   if (url) lines.push(`<link rel="canonical" href="${escapeHtml(url)}">`);
@@ -434,13 +437,16 @@ function renderPage({ templates, config, sitePages }, page) {
         tags: page.tags,
         noindex: notFound,
       }),
+      feedLink: config.siteUrl
+        ? `<link rel="alternate" type="application/rss+xml" title="${escapeHtml(config.title)}" href="${root}rss.xml">`
+        : '',
       root,
       pageTitle,
       pageDescription,
       siteTitle: config.title,
       author: config.author,
       year: new Date().getFullYear(),
-      footerNav: renderFooterNav(sitePages, root, page.file),
+      footerNav: renderFooterNav(config, sitePages, root, page.file),
       content,
     },
     'templates/base.html'
@@ -613,6 +619,14 @@ function build(options = {}) {
     }),
   });
 
+  // RSS 피드와 사이트맵
+  const feeds = [];
+  if (config.siteUrl) {
+    const indexed = pages.map((page) => page.file).filter((file) => file !== '404.html');
+    feeds.push({ file: 'rss.xml', text: renderRss(config, posts) });
+    feeds.push({ file: 'sitemap.xml', text: renderSitemap(config, indexed) });
+  }
+
   // 여기까지 오류가 없을 때만 dist를 새로 쓴다
   fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(outDir, { recursive: true });
@@ -624,6 +638,7 @@ function build(options = {}) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, page.html);
   }
+  for (const feed of feeds) fs.writeFileSync(path.join(outDir, feed.file), feed.text);
 
   return {
     outDir,

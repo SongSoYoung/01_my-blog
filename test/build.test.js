@@ -120,6 +120,8 @@ test('예시 글: 만들어지는 파일 목록', (t) => {
     'index.html',
     'posts/hello.html',
     'posts/markdown-guide.html',
+    'rss.xml',
+    'sitemap.xml',
     'tags/마크다운.html',
     'tags/블로그.html',
     'tags/일상.html',
@@ -171,7 +173,7 @@ test('링크 미리보기 메타 태그: 절대 주소, 글 정보, 한글 주�
   assert.match(post, /<meta property="og:locale" content="ko_KR">/);
 
   const home = read('index.html');
-  assert.match(home, new RegExp(`<meta property="og:url" content="${site}index\\.html">`));
+  assert.match(home, new RegExp(`<meta property="og:url" content="${site}">`));
   assert.match(home, /<meta property="og:type" content="website">/);
 
   const tag = read('tags/일상.html');
@@ -210,7 +212,7 @@ test('고정 페이지: 글에서 링크, 초안 제외, 오류, 폴더가 없�
   const read = (file) => fs.readFileSync(path.join(dir, 'dist', file), 'utf8');
 
   build({ rootDir: dir });
-  assert.ok(!read('index.html').includes('footer-nav'), 'pages/가 없으면 꼬리말 메뉴도 없다');
+  assert.ok(!read('index.html').includes('about.html'), 'pages/가 없으면 소개 링크도 없다');
 
   const write = (name, text) => fs.writeFileSync(path.join(dir, 'pages', name), text);
   fs.mkdirSync(path.join(dir, 'pages'));
@@ -232,6 +234,44 @@ test('고정 페이지: 글에서 링크, 초안 제외, 오류, 폴더가 없�
   });
 });
 
+test('RSS: 최근 글 10개, 최신순, 요약만, 초안 제외', (t) => {
+  const posts = {};
+  for (let d = 1; d <= 12; d++) {
+    const day = String(d).padStart(2, '0');
+    posts[`2026-01-${day}-p${day}.md`] = `---\ntitle: 글 ${d}\n---\n요약 ${d}\n\n본문의 두 번째 문단`;
+  }
+  posts['2026-02-01-한글.md'] = '---\ntitle: A & B <c>\ntags: [일상, 여행]\ndescription: "\'따옴표\' & 기호"\n---\n본문';
+  posts['2026-03-01-x.md'] = '---\ntitle: 비밀 초안\ndraft: true\n---\n';
+  const dir = makeProject(posts);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  build({ rootDir: dir });
+  const rss = fs.readFileSync(path.join(dir, 'dist/rss.xml'), 'utf8');
+
+  const titles = [...rss.matchAll(/<item>\s*<title>([^<]*)/g)].map((m) => m[1]);
+  assert.deepEqual(titles, ['A &amp; B &lt;c&gt;', '글 12', '글 11', '글 10', '글 9', '글 8', '글 7', '글 6', '글 5', '글 4']);
+  assert.ok(!rss.includes('두 번째 문단') && !rss.includes('비밀 초안'));
+  assert.match(rss, /<description>요약 12<\/description>/);
+  assert.match(rss, /<description>&#39;따옴표&#39; &amp; 기호<\/description>/);
+  assert.match(rss, /<category>일상<\/category>\s*<category>여행<\/category>/);
+  assert.match(rss, /<pubDate>Sun, 01 Feb 2026 00:00:00 \+0900<\/pubDate>/);
+  const url = `https://songsoyoung.github.io/01_my-blog/posts/${encodeURIComponent('한글')}.html`;
+  assert.ok(rss.includes(`<link>${url}</link>`));
+});
+
+test('사이트맵: 404를 뺀 모든 페이지가 대표 주소와 같다', (t) => {
+  const { out } = buildSample(t);
+  const read = (file) => fs.readFileSync(path.join(out, file), 'utf8');
+  const urls = [...read('sitemap.xml').matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]);
+  const canonicals = listFiles(out)
+    .filter((f) => f.endsWith('.html') && f !== '404.html')
+    .map((f) => /<link rel="canonical" href="([^"]*)">/.exec(read(f))[1]);
+  assert.deepEqual([...urls].sort(), canonicals.sort());
+  assert.ok(urls.includes('https://songsoyoung.github.io/01_my-blog/'));
+
+  assert.match(read('posts/hello.html'), /<link rel="alternate" type="application\/rss\+xml" title="내 블로그" href="\.\.\/rss\.xml">/);
+  assert.match(read('index.html'), /<a href="rss\.xml">RSS<\/a>/);
+});
+
 test('siteUrl이 올바르지 않으면 오류, 없으면 절대 주소만 빠진다', (t) => {
   const dir = makeProject({ '2026-01-01-a.md': '---\ntitle: A\n---\n본문' });
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -245,6 +285,7 @@ test('siteUrl이 올바르지 않으면 오류, 없으면 절대 주소만 빠�
   build({ rootDir: dir });
   const post = fs.readFileSync(path.join(dir, 'dist/posts/a.html'), 'utf8');
   assert.ok(!post.includes('og:url') && !post.includes('canonical'));
+  assert.ok(!post.includes('rss.xml') && !fs.existsSync(path.join(dir, 'dist/rss.xml')) && !fs.existsSync(path.join(dir, 'dist/sitemap.xml')));
   assert.match(fs.readFileSync(path.join(dir, 'dist/404.html'), 'utf8'), /<base href="\/">/);
 });
 
