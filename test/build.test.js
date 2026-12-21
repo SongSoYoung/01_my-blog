@@ -20,6 +20,8 @@ function makeProject(posts, { images = [] } = {}) {
   fs.copyFileSync(path.join(__dirname, 'fixtures', 'blog.config.json'), path.join(dir, 'blog.config.json'));
   fs.mkdirSync(path.join(dir, 'posts'));
   fs.mkdirSync(path.join(dir, 'static', 'images'), { recursive: true });
+  const ogImage = path.join('static', 'images', 'og-image.png');
+  fs.copyFileSync(path.join(__dirname, 'fixtures', ogImage), path.join(dir, ogImage));
   for (const [name, content] of Object.entries(posts)) fs.writeFileSync(path.join(dir, 'posts', name), content);
   for (const name of images) fs.writeFileSync(path.join(dir, 'static', 'images', name), '');
   return dir;
@@ -232,6 +234,29 @@ test('고정 페이지: 글에서 링크, 초안 제외, 오류, 폴더가 없�
     assert.match(error.message, /pages\/index\.md: 'index'/);
     return true;
   });
+});
+
+test('대표 이미지: 절대 주소와 크기, 설정이 없거나 파일이 없을 때', (t) => {
+  const { out } = buildSample(t);
+  for (const file of ['index.html', 'posts/hello.html', 'about.html']) {
+    const html = fs.readFileSync(path.join(out, file), 'utf8');
+    assert.match(html, /<meta property="og:image" content="https:\/\/songsoyoung\.github\.io\/01_my-blog\/images\/og-image\.png">/);
+    assert.match(html, /<meta property="og:image:width" content="1200">\s*<meta property="og:image:height" content="630">/);
+    assert.match(html, /<meta name="twitter:card" content="summary_large_image">/);
+  }
+
+  const dir = makeProject({ '2026-01-01-a.md': '---\ntitle: A\n---\n본문' });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const read = () => fs.readFileSync(path.join(dir, 'dist/index.html'), 'utf8');
+  fs.rmSync(path.join(dir, 'static/images/og-image.png'));
+  assert.match(build({ rootDir: dir }).warnings.join(), /ogImage.*og-image\.png/);
+  assert.ok(!read().includes('og:image'), '파일이 없으면 태그도 없다');
+
+  const configFile = path.join(dir, 'blog.config.json');
+  const { ogImage, ...config } = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+  fs.writeFileSync(configFile, JSON.stringify(config));
+  assert.deepEqual(build({ rootDir: dir }).warnings, []);
+  assert.match(read(), /<meta name="twitter:card" content="summary">/);
 });
 
 test('RSS: 최근 글 10개, 최신순, 요약만, 초안 제외', (t) => {

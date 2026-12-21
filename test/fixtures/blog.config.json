@@ -4,6 +4,7 @@
   "author": "SongSY",
   "language": "ko",
   "siteUrl": "https://songsoyoung.github.io/01_my-blog/",
+  "ogImage": "images/og-image.png",
   "postsDir": "posts",
   "staticDir": "static",
   "templatesDir": "templates",

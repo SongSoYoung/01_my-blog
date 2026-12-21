@@ -104,6 +104,7 @@ function loadConfig(rootDir) {
     locale: 'ko_KR',
     description: '',
     siteUrl: '',
+    ogImage: '',
     postsDir: 'posts',
     pagesDir: 'pages',
     staticDir: 'static',
@@ -147,6 +148,26 @@ function loadTemplates(dir, rootDir, errors) {
     }
   }
   return templates;
+}
+
+/**
+ * 링크 미리보기에 쓸 대표 이미지(blog.config.json의 ogImage, static/ 기준 경로)를 확인한다.
+ * PNG면 크기도 읽는다. 크기를 알려 주면 처음 공유할 때도 그림이 바로 나온다.
+ */
+function loadOgImage(config, staticDir, warnings) {
+  if (!config.ogImage || !config.siteUrl) return null;
+  const file = path.join(staticDir, config.ogImage);
+  if (!fs.existsSync(file)) {
+    warnings.push(`blog.config.json: 대표 이미지(ogImage) '${config.ogImage}'가 static/ 폴더에 없습니다.`);
+    return null;
+  }
+  const image = { url: absoluteUrl(config, config.ogImage) };
+  const head = fs.readFileSync(file).subarray(0, 24);
+  if (head.length === 24 && head.toString('latin1', 1, 4) === 'PNG') {
+    image.width = head.readUInt32BE(16);
+    image.height = head.readUInt32BE(20);
+  }
+  return image;
 }
 
 /** dist를 지우기 전에, 지우면 안 되는 폴더가 아닌지 확인한다. */
@@ -401,7 +422,7 @@ function renderFooterNav(config, sitePages, root, currentFile) {
  * 링크 미리보기(카카오톡, 슬랙, 페이스북 등)와 검색 엔진용 메타 태그.
  * 미리보기 서비스는 절대 주소가 필요하므로 blog.config.json의 siteUrl을 쓴다.
  */
-function renderMetaTags(config, { file, title, description, type, published, tags = [], noindex = false }) {
+function renderMetaTags(config, { file, title, description, type, published, tags = [], noindex = false, image = null }) {
   const tag = (attr, key, value) => `<meta ${attr}="${key}" content="${escapeHtml(value)}">`;
   const lines = [];
   const url = config.siteUrl && !noindex ? absoluteUrl(config, file) : '';
@@ -414,13 +435,21 @@ function renderMetaTags(config, { file, title, description, type, published, tag
   lines.push(tag('property', 'og:type', type));
   if (url) lines.push(tag('property', 'og:url', url));
   lines.push(tag('property', 'og:locale', config.locale));
-  lines.push(tag('name', 'twitter:card', 'summary'));
+  if (image) {
+    lines.push(tag('property', 'og:image', image.url));
+    if (image.width) {
+      lines.push(tag('property', 'og:image:width', image.width));
+      lines.push(tag('property', 'og:image:height', image.height));
+    }
+    lines.push(tag('property', 'og:image:alt', config.title));
+  }
+  lines.push(tag('name', 'twitter:card', image ? 'summary_large_image' : 'summary'));
   if (published) lines.push(tag('property', 'article:published_time', published));
   for (const name of tags) lines.push(tag('property', 'article:tag', name));
   return lines.join('\n  ');
 }
 
-function renderPage({ templates, config, sitePages }, page) {
+function renderPage({ templates, config, sitePages, ogImage }, page) {
   const { root, pageTitle, pageDescription, content, notFound = false } = page;
   return renderTemplate(
     templates.base,
@@ -436,6 +465,7 @@ function renderPage({ templates, config, sitePages }, page) {
         published: page.published,
         tags: page.tags,
         noindex: notFound,
+        image: ogImage,
       }),
       feedLink: config.siteUrl
         ? `<link rel="alternate" type="application/rss+xml" title="${escapeHtml(config.title)}" href="${root}rss.xml">`
@@ -512,7 +542,7 @@ function build(options = {}) {
     }
   }
 
-  const site = { templates, config, sitePages };
+  const site = { templates, config, sitePages, ogImage: loadOgImage(config, staticDir, warnings) };
   const pages = [];
 
   // 홈
