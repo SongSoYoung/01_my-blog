@@ -34,8 +34,8 @@ function listFiles(dir) {
 }
 
 /**
- * 예시 글 사본(test/fixtures/posts)과 실제 템플릿·static·설정으로 빌드한다.
- * posts/ 폴더에 글을 추가하거나 지워도 이 테스트들은 영향을 받지 않는다.
+ * 예시 글과 이미지 사본(test/fixtures)과 실제 템플릿·static·설정으로 빌드한다.
+ * posts/의 글이나 static/의 이미지를 추가하거나 지워도 이 테스트들은 영향을 받지 않는다.
  */
 function buildSample(t) {
   const dir = tempDir();
@@ -43,10 +43,12 @@ function buildSample(t) {
   for (const name of ['templates', 'static']) {
     fs.cpSync(path.join(PROJECT, name), path.join(dir, name), { recursive: true });
   }
-  fs.cpSync(path.join(__dirname, 'fixtures', 'posts'), path.join(dir, 'posts'), { recursive: true });
+  for (const name of ['posts', 'static']) {
+    fs.cpSync(path.join(__dirname, 'fixtures', name), path.join(dir, name), { recursive: true });
+  }
   fs.copyFileSync(path.join(PROJECT, 'blog.config.json'), path.join(dir, 'blog.config.json'));
   const out = path.join(dir, 'dist');
-  return { out, result: build({ rootDir: dir, outDir: out }) };
+  return { dir, out, result: build({ rootDir: dir, outDir: out }) };
 }
 
 /** 모든 HTML의 상대 링크와 이미지가 실제 파일을 가리키는지 검사해 깨진 것을 돌려준다. */
@@ -102,18 +104,19 @@ test('실제 posts/: 모든 링크와 이미지가 실제 파일을 가리킨다
 // ---------------------------------------------------------------------------
 
 test('예시 글: 만들어지는 파일 목록', (t) => {
-  const { out, result } = buildSample(t);
+  const { dir, out, result } = buildSample(t);
 
   assert.equal(result.posts, 2);
   assert.equal(result.drafts, 1);
   assert.deepEqual(result.warnings, []);
-  assert.deepEqual(listFiles(out), [
+
+  // static/의 파일은 늘거나 줄 수 있으므로 이름을 고정하지 않고, 빠짐없이 복사됐는지만 본다
+  const files = listFiles(out);
+  const staticFiles = listFiles(path.join(dir, 'static')).filter((f) => path.basename(f) !== '.gitkeep');
+  assert.deepEqual(staticFiles.filter((f) => !files.includes(f)), [], 'static/의 모든 파일이 복사되어야 한다');
+  assert.deepEqual(files.filter((f) => !staticFiles.includes(f)), [
     '404.html',
-    'css/style.css',
-    'favicon.svg',
-    'images/sample.svg',
     'index.html',
-    'js/theme.js',
     'posts/hello.html',
     'posts/markdown-guide.html',
     'tags/마크다운.html',
