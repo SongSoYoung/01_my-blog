@@ -18,6 +18,10 @@ HTML 기호 `<div>`, `a < b && c > d`는 그대로 글자로 보여야 합니다
 
 아주 긴 URL은 문단 안에서 줄이 바뀌어야 합니다: https://example.com/a/very/long/path/that/keeps/going/and/going/without/any/spaces/at/all/index.html
 
+### 형광펜
+
+앞뒤에 등호를 두 개씩 붙이면 ==중요한 부분==이 형광펜으로 표시됩니다. 원고에는 `==중요한 부분==`이라고 씁니다.
+
 ### 세 번째 단계 제목
 
 #### 네 번째 단계 제목
@@ -46,6 +50,10 @@ HTML 기호 `<div>`, `a < b && c > d`는 그대로 글자로 보여야 합니다
 > 인용문은 여러 문단으로 이어질 수 있습니다.
 
 ## 코드 블록
+
+첫 줄에 언어 이름을 적으면 색이 입혀집니다.
+JavaScript, HTML, CSS, JSON, PowerShell, Bash, Python을 지원합니다.
+언어별 예제는 [형광펜 표시와 코드 색칠 사용하기](2026-12-21-highlight-sample.md)에 있습니다.
 
 ```js
 // 긴 줄은 코드 상자 안에서만 가로로 스크롤되어야 합니다.

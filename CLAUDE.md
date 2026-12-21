@@ -24,7 +24,9 @@
 
 ## 폴더 구조
 - `posts/`: 마크다운 원고
+- `pages/`: 소개 같은 고정 페이지 원고
 - `static/`: CSS, JS, 이미지
 - `templates/`: HTML 틀
-- `src/`: 마크다운 변환기, front matter 파서
+- `src/`: 마크다운 변환기, 코드 색칠, front matter 파서, 빌드, RSS·사이트맵, 미리보기 서버
+- `test/`: 테스트 (`node --test`). `test/fixtures/`는 테스트용 사본이므로 지우지 않습니다.
 - `dist/`: 빌드 결과물 (자동 생성)
