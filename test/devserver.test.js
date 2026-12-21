@@ -15,6 +15,7 @@ function makeProject() {
   fs.cpSync(path.join(PROJECT, 'templates'), path.join(dir, 'templates'), { recursive: true });
   fs.copyFileSync(path.join(__dirname, 'fixtures', 'blog.config.json'), path.join(dir, 'blog.config.json'));
   fs.mkdirSync(path.join(dir, 'posts'));
+  fs.mkdirSync(path.join(dir, 'pages'));
   fs.mkdirSync(path.join(dir, 'static', 'images'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'static', 'images', 'a.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
   fs.writeFileSync(path.join(dir, 'posts', '2026-01-01-a.md'), '---\ntitle: 처음 글\n---\n본문');
@@ -125,6 +126,15 @@ test('미리보기 서버', async (t) => {
     events.close();
     const res = await rawGet(dev.port, '/');
     assert.match(res.body, /새 글/);
+  });
+
+  await t.test('고정 페이지(pages/)를 저장해도 다시 빌드한다', async () => {
+    const events = listenEvents(dev.port);
+    await delay(200);
+    fs.writeFileSync(path.join(dir, 'pages', 'about.md'), '---\ntitle: 소개\n---\n바뀐 소개');
+    await events.waitFor('reload');
+    events.close();
+    assert.match((await rawGet(dev.port, '/about.html')).body, /바뀐 소개/);
   });
 
   await t.test('빌드가 실패하면 오류 신호를 보내고, 고치면 다시 새로고침', async () => {

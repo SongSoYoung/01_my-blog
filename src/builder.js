@@ -4,9 +4,11 @@
  * 블로그 빌드
  *
  *   posts/*.md  ─┐
+ *   pages/*.md  ─┤
  *   templates/  ─┼─▶  dist/index.html            (글 목록)
  *   static/     ─┘    dist/posts/<slug>.html     (글)
  *                     dist/tags/<태그>.html       (태그별 목록)
+ *                     dist/<파일 이름>.html       (소개 같은 고정 페이지)
  *                     dist/css, js, images ...   (static/ 복사)
  *
  * 원칙
@@ -21,7 +23,7 @@ const { parseFrontMatter } = require('./frontmatter');
 const { renderMarkdown, escapeHtml } = require('./markdown');
 const { renderTemplate } = require('./template');
 
-const TEMPLATE_NAMES = ['base', 'index', 'post', 'tag', 'post-item', '404'];
+const TEMPLATE_NAMES = ['base', 'index', 'post', 'page', 'tag', 'post-item', '404'];
 const DATE_PREFIX = /^(\d{4}-\d{2}-\d{2})-(.+)$/;
 const SLUG_PATTERN = /^[\p{L}\p{N}_-]+$/u;
 const DESCRIPTION_LENGTH = 120;
@@ -77,6 +79,12 @@ function truncate(text, length) {
   return chars.length <= length ? text : `${chars.slice(0, length).join('').trimEnd()}…`;
 }
 
+/** description이 없을 때 쓸 요약: 첫 문단 */
+function summarize(html) {
+  const firstParagraph = /<p>([\s\S]*?)<\/p>/.exec(html);
+  return truncate(htmlToText(firstParagraph ? firstParagraph[1] : html), DESCRIPTION_LENGTH);
+}
+
 // ---------------------------------------------------------------------------
 // 설정과 템플릿
 // ---------------------------------------------------------------------------
@@ -95,6 +103,7 @@ function loadConfig(rootDir) {
     description: '',
     siteUrl: '',
     postsDir: 'posts',
+    pagesDir: 'pages',
     staticDir: 'static',
     templatesDir: 'templates',
     outDir: 'dist',
@@ -144,7 +153,7 @@ function checkOutDir(rootDir, outDir, config) {
   if (inside(outDir, rootDir)) {
     throw new BuildError([`outDir(${config.outDir})가 프로젝트 폴더 자신이거나 그 상위 폴더입니다.`]);
   }
-  for (const key of ['postsDir', 'staticDir', 'templatesDir']) {
+  for (const key of ['postsDir', 'pagesDir', 'staticDir', 'templatesDir']) {
     const dir = path.resolve(rootDir, config[key]);
     if (inside(outDir, dir) || inside(dir, outDir)) {
       throw new BuildError([`outDir(${config.outDir})가 ${key}(${config[key]}) 폴더와 겹칩니다.`]);
@@ -252,6 +261,40 @@ function readPosts(postsDir, rootDir, errors) {
   return { posts, drafts };
 }
 
+/**
+ * 고정 페이지(pages/about.md → about.html)를 파일 이름순으로 읽는다. 폴더가 없으면 페이지도 없다.
+ * 글이 아니므로 날짜와 태그가 없고, 글 목록에 나오지 않는다. 꼬리말에 링크가 생긴다.
+ */
+function readPages(pagesDir, rootDir, errors) {
+  if (!fs.existsSync(pagesDir)) return [];
+  const sitePages = [];
+  for (const fileName of fs.readdirSync(pagesDir).filter((name) => name.toLowerCase().endsWith('.md')).sort()) {
+    const file = path.join(pagesDir, fileName);
+    const label = toPosix(path.relative(rootDir, file));
+    let data;
+    let body;
+    try {
+      ({ data, body } = parseFrontMatter(fs.readFileSync(file, 'utf8'), label));
+    } catch (error) {
+      errors.push(error.message);
+      continue;
+    }
+    if (data.draft === true) continue;
+
+    const title = typeof data.title === 'string' ? data.title.trim() : '';
+    const slug = fileName.slice(0, -3);
+    if (!title) errors.push(`${label}: 'title'(제목)이 필요합니다.`);
+    if (!SLUG_PATTERN.test(slug)) {
+      errors.push(`${label}: 파일 이름에는 글자, 숫자, '-', '_'만 쓸 수 있습니다.`);
+    } else if (['index', '404'].includes(slug.toLowerCase())) {
+      errors.push(`${label}: '${slug}'는 블로그가 이미 쓰는 이름입니다. 파일 이름을 바꾸세요.`);
+    }
+    const description = typeof data.description === 'string' ? data.description.trim() : '';
+    sitePages.push({ fileName, label, title, slug, description, body });
+  }
+  return sitePages;
+}
+
 // ---------------------------------------------------------------------------
 // 경로 맞추기
 // ---------------------------------------------------------------------------
@@ -260,9 +303,10 @@ function readPosts(postsDir, rootDir, errors) {
  * 글 안의 링크·이미지 주소를 페이지 위치에 맞게 바꾼다.
  *   images/a.png, /images/a.png  → ../images/a.png   (사이트 기준 경로)
  *   2026-12-11-hello.md          → ../posts/hello.html (다른 글 링크)
+ *   about.md                     → ../about.html       (고정 페이지 링크)
  *   ./x, ../x, #id, https://...   → 그대로
  */
-function makeUrlResolver({ root, post, postsByFile, staticDir, warnings }) {
+function makeUrlResolver({ root, post, linkTargets, staticDir, warnings }) {
   return (url, kind) => {
     if (!url || url.startsWith('#') || url.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(url)) return url;
     if (url.startsWith('./') || url.startsWith('../')) return url;
@@ -270,8 +314,8 @@ function makeUrlResolver({ root, post, postsByFile, staticDir, warnings }) {
     const [, rawPath, suffix] = /^([^?#]*)(.*)$/.exec(url.startsWith('/') ? url.slice(1) : url);
 
     if (kind === 'link' && rawPath.toLowerCase().endsWith('.md')) {
-      const target = postsByFile.get(path.posix.basename(rawPath));
-      if (target) return `${root}posts/${target.slug}.html${suffix}`;
+      const target = linkTargets.get(path.posix.basename(rawPath));
+      if (target) return root + target + suffix;
       warnings.push(`${post.label}: 링크한 글 '${url}'을 찾을 수 없습니다. (초안이거나 파일 이름이 다를 수 있어요)`);
       return url;
     }
@@ -339,6 +383,17 @@ function renderPostNav(newer, older, root) {
   );
 }
 
+/** 꼬리말의 고정 페이지 링크 */
+function renderFooterNav(sitePages, root, currentFile) {
+  if (!sitePages.length) return '';
+  const links = sitePages.map((page) => {
+    const file = `${page.slug}.html`;
+    const current = file === currentFile ? ' aria-current="page"' : '';
+    return `<a href="${escapeHtml(root + file)}"${current}>${escapeHtml(page.title)}</a>`;
+  });
+  return `<nav class="footer-nav" aria-label="꼬리말 메뉴">${links.join('')}</nav>`;
+}
+
 /**
  * 링크 미리보기(카카오톡, 슬랙, 페이스북 등)와 검색 엔진용 메타 태그.
  * 미리보기 서비스는 절대 주소가 필요하므로 blog.config.json의 siteUrl을 쓴다.
@@ -362,7 +417,7 @@ function renderMetaTags(config, { file, title, description, type, published, tag
   return lines.join('\n  ');
 }
 
-function renderPage(templates, config, page) {
+function renderPage({ templates, config, sitePages }, page) {
   const { root, pageTitle, pageDescription, content, notFound = false } = page;
   return renderTemplate(
     templates.base,
@@ -385,6 +440,7 @@ function renderPage(templates, config, page) {
       siteTitle: config.title,
       author: config.author,
       year: new Date().getFullYear(),
+      footerNav: renderFooterNav(sitePages, root, page.file),
       content,
     },
     'templates/base.html'
@@ -406,6 +462,7 @@ function build(options = {}) {
   const config = loadConfig(rootDir);
   const outDir = path.resolve(rootDir, options.outDir || config.outDir);
   const postsDir = path.resolve(rootDir, config.postsDir);
+  const pagesDir = path.resolve(rootDir, config.pagesDir);
   const staticDir = path.resolve(rootDir, config.staticDir);
   const templatesDir = path.resolve(rootDir, config.templatesDir);
   checkOutDir(rootDir, outDir, config);
@@ -414,20 +471,27 @@ function build(options = {}) {
   const warnings = [];
   const templates = loadTemplates(templatesDir, rootDir, errors);
   const { posts, drafts } = readPosts(postsDir, rootDir, errors);
+  const sitePages = readPages(pagesDir, rootDir, errors);
   if (errors.length) throw new BuildError(errors);
 
   // 본문 변환 (모든 글의 목록이 있어야 글 사이 링크를 맞출 수 있다)
-  const postsByFile = new Map(posts.map((post) => [post.fileName, post]));
+  const linkTargets = new Map([
+    ...sitePages.map((page) => [page.fileName, `${page.slug}.html`]),
+    ...posts.map((post) => [post.fileName, `posts/${post.slug}.html`]),
+  ]);
   for (const post of posts) {
     post.html = renderMarkdown(post.body, {
-      resolveUrl: makeUrlResolver({ root: '../', post, postsByFile, staticDir, warnings }),
+      resolveUrl: makeUrlResolver({ root: '../', post, linkTargets, staticDir, warnings }),
     });
     const text = htmlToText(post.html);
     post.readingTime = Math.max(1, Math.ceil(text.replace(/\s/g, '').length / config.wordsPerMinute));
-    if (!post.description) {
-      const firstParagraph = /<p>([\s\S]*?)<\/p>/.exec(post.html);
-      post.description = truncate(htmlToText(firstParagraph ? firstParagraph[1] : post.html), DESCRIPTION_LENGTH);
-    }
+    if (!post.description) post.description = summarize(post.html);
+  }
+  for (const page of sitePages) {
+    page.html = renderMarkdown(page.body, {
+      resolveUrl: makeUrlResolver({ root: '', post: page, linkTargets, staticDir, warnings }),
+    });
+    if (!page.description) page.description = summarize(page.html);
   }
 
   // 최신 글이 먼저. 날짜가 같으면 제목 순.
@@ -442,12 +506,13 @@ function build(options = {}) {
     }
   }
 
+  const site = { templates, config, sitePages };
   const pages = [];
 
   // 홈
   pages.push({
     file: 'index.html',
-    html: renderPage(templates, config, {
+    html: renderPage(site, {
       file: 'index.html',
       root: '',
       pageTitle: config.title,
@@ -469,7 +534,7 @@ function build(options = {}) {
     const root = '../';
     pages.push({
       file: `posts/${post.slug}.html`,
-      html: renderPage(templates, config, {
+      html: renderPage(site, {
         file: `posts/${post.slug}.html`,
         root,
         pageTitle: `${post.title} | ${config.title}`,
@@ -500,7 +565,7 @@ function build(options = {}) {
     const root = '../';
     pages.push({
       file: `tags/${tag.slug}.html`,
-      html: renderPage(templates, config, {
+      html: renderPage(site, {
         file: `tags/${tag.slug}.html`,
         root,
         pageTitle: `#${tag.name} | ${config.title}`,
@@ -519,10 +584,26 @@ function build(options = {}) {
     });
   }
 
+  // 고정 페이지 (소개 등)
+  for (const page of sitePages) {
+    const file = `${page.slug}.html`;
+    pages.push({
+      file,
+      html: renderPage(site, {
+        file,
+        root: '',
+        pageTitle: `${page.title} | ${config.title}`,
+        pageDescription: page.description,
+        ogTitle: page.title,
+        content: renderTemplate(templates.page, { title: page.title, content: page.html }, 'templates/page.html'),
+      }),
+    });
+  }
+
   // 404 (GitHub Pages는 없는 주소에 이 파일을 보여 준다)
   pages.push({
     file: '404.html',
-    html: renderPage(templates, config, {
+    html: renderPage(site, {
       file: '404.html',
       root: '',
       notFound: true,

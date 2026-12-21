@@ -288,10 +288,34 @@ img {
 }
 
 /* 구분선을 본문 폭에만 긋는다 (안쪽 여백까지 늘어나지 않게) */
-.site-footer p {
-  margin: 0;
+.site-footer-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1.5rem;
   padding-top: 2rem;
   border-top: 1px solid var(--color-border);
+}
+
+.site-footer p {
+  margin: 0;
+}
+
+.footer-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+}
+
+.footer-nav a {
+  padding-block: 0.5rem; /* 손가락으로 누르기 쉽게 */
+  color: inherit;
+}
+
+.footer-nav a:hover,
+.footer-nav a[aria-current="page"] {
+  color: var(--color-heading);
 }
 
 /* ==========================================================================

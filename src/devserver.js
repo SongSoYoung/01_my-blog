@@ -4,7 +4,7 @@
  * 미리보기 서버 (node build.js --watch)
  *
  *   1. 처음에 한 번 빌드하고, dist/를 http://localhost:3000 으로 보여 준다.
- *   2. posts/, static/, templates/, blog.config.json이 바뀌면 다시 빌드한다.
+ *   2. posts/, pages/, static/, templates/, blog.config.json이 바뀌면 다시 빌드한다.
  *   3. 빌드가 끝나면 열려 있는 브라우저를 자동으로 새로고침한다 (Server-Sent Events).
  *   4. 빌드에 실패하면 브라우저 화면 위에 오류를 띄우고, 고쳐서 저장하면 사라진다.
  *
@@ -118,7 +118,7 @@ async function startDevServer({ rootDir, port, log = console.log }) {
     config = loadConfig(rootDir);
   } catch (error) {
     // 설정 파일이 깨져 있어도 서버는 켠다. 고치면 다시 빌드된다.
-    config = { postsDir: 'posts', staticDir: 'static', templatesDir: 'templates', outDir: 'dist' };
+    config = { postsDir: 'posts', pagesDir: 'pages', staticDir: 'static', templatesDir: 'templates', outDir: 'dist' };
     log(`경고: ${error.message}`);
   }
   const outDir = path.resolve(rootDir, config.outDir);
@@ -242,7 +242,7 @@ async function startDevServer({ rootDir, port, log = console.log }) {
   }
 
   const watchers = [];
-  for (const key of ['postsDir', 'staticDir', 'templatesDir']) {
+  for (const key of ['postsDir', 'pagesDir', 'staticDir', 'templatesDir']) {
     const dir = path.resolve(rootDir, config[key]);
     if (!fs.existsSync(dir)) continue;
     watchers.push(

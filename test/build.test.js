@@ -43,7 +43,7 @@ function buildSample(t) {
   for (const name of ['templates', 'static']) {
     fs.cpSync(path.join(PROJECT, name), path.join(dir, name), { recursive: true });
   }
-  for (const name of ['posts', 'static']) {
+  for (const name of ['posts', 'pages', 'static']) {
     fs.cpSync(path.join(__dirname, 'fixtures', name), path.join(dir, name), { recursive: true });
   }
   fs.copyFileSync(path.join(__dirname, 'fixtures', 'blog.config.json'), path.join(dir, 'blog.config.json'));
@@ -116,6 +116,7 @@ test('예시 글: 만들어지는 파일 목록', (t) => {
   assert.deepEqual(staticFiles.filter((f) => !files.includes(f)), [], 'static/의 모든 파일이 복사되어야 한다');
   assert.deepEqual(files.filter((f) => !staticFiles.includes(f)), [
     '404.html',
+    'about.html',
     'index.html',
     'posts/hello.html',
     'posts/markdown-guide.html',
@@ -185,6 +186,50 @@ test('404 페이지: 사이트 최상위 기준 주소, 검색 제외, 홈 링�
   assert.match(html, /<meta name="robots" content="noindex">/);
   assert.ok(!html.includes('rel="canonical"'));
   assert.match(html, /<a href="index\.html">← 홈으로 가기<\/a>/);
+});
+
+test('소개 페이지: 모든 페이지의 꼬리말에 링크가 있고, 글 목록에는 없다', (t) => {
+  const { out } = buildSample(t);
+  const read = (file) => fs.readFileSync(path.join(out, file), 'utf8');
+
+  const about = read('about.html');
+  assert.match(about, /<title>소개 \| 내 블로그<\/title>/);
+  assert.match(about, /<h1 class="post-title">소개<\/h1>/);
+  assert.match(about, /<link rel="canonical" href="https:\/\/songsoyoung\.github\.io\/01_my-blog\/about\.html">/);
+  assert.match(about, /<a href="about\.html" aria-current="page">소개<\/a>/);
+  for (const file of listFiles(out).filter((f) => f.endsWith('.html') && f !== 'about.html')) {
+    const href = file.includes('/') ? '../about.html' : 'about.html';
+    assert.ok(read(file).includes(`<a href="${href}">소개</a>`), `${file}: 꼬리말 링크`);
+  }
+  assert.ok(!/<main[\s\S]*about\.html[\s\S]*<\/main>/.test(read('index.html')), '글 목록에는 나오지 않는다');
+});
+
+test('고정 페이지: 글에서 링크, 초안 제외, 오류, 폴더가 없을 때', (t) => {
+  const dir = makeProject({ '2026-01-01-a.md': '---\ntitle: A\n---\n[소개](about.md#링크)' });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const read = (file) => fs.readFileSync(path.join(dir, 'dist', file), 'utf8');
+
+  build({ rootDir: dir });
+  assert.ok(!read('index.html').includes('footer-nav'), 'pages/가 없으면 꼬리말 메뉴도 없다');
+
+  const write = (name, text) => fs.writeFileSync(path.join(dir, 'pages', name), text);
+  fs.mkdirSync(path.join(dir, 'pages'));
+  write('about.md', '---\ntitle: 소개\n---\n첫 문단 [글](2026-01-01-a.md)');
+  write('later.md', '---\ntitle: 나중에\ndraft: true\n---\n');
+  assert.deepEqual(build({ rootDir: dir }).warnings, []);
+  assert.match(read('posts/a.html'), /href="\.\.\/about\.html#링크"/);
+  assert.match(read('about.html'), /href="posts\/a\.html"/);
+  assert.match(read('about.html'), /<meta name="description" content="첫 문단 글">/);
+  assert.ok(!fs.existsSync(path.join(dir, 'dist', 'later.html')) && !read('index.html').includes('나중에'));
+
+  write('about.md', '본문만');
+  write('index.md', '---\ntitle: 홈\n---\n');
+  assert.throws(() => build({ rootDir: dir }), (error) => {
+    assert.equal(error.errors.length, 2);
+    assert.match(error.message, /pages\/about\.md: 'title'/);
+    assert.match(error.message, /pages\/index\.md: 'index'/);
+    return true;
+  });
 });
 
 test('siteUrl이 올바르지 않으면 오류, 없으면 절대 주소만 빠진다', (t) => {
