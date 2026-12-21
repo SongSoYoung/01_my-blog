@@ -6,7 +6,7 @@
  * 지원 범위 (PLAN.md 5절)
  *   블록: 제목(# ~ ######), 문단, 수평선, 인용문, 목록(중첩·체크박스),
  *         코드 블록(``` / ~~~), 표
- *   인라인: 굵게, 기울임, 취소선, 인라인 코드, 링크, 이미지, 자동 링크, 줄바꿈,
+ *   인라인: 굵게, 기울임, 취소선, 형광펜(==글자==), 인라인 코드, 링크, 이미지, 자동 링크, 줄바꿈,
  *           백슬래시 이스케이프
  *   안전: 본문에 쓴 HTML 태그는 실행되지 않고 글자로 보인다.
  *         javascript: 같은 위험한 링크 주소는 '#'으로 바꾼다.
@@ -67,7 +67,10 @@ const RE_ANGLE_AUTOLINK = /<(https?:\/\/[^\s<>]+)>/g;
 // 끝의 마침표·쉼표·닫는 괄호는 문장 부호로 보고 뺀다.
 const RE_BARE_URL = /https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]*[A-Za-z0-9\-_~/#=&%+]/g;
 const RE_CODE_SPAN = /(?<!\\)(`+)([\s\S]*?[^`])\1(?!`)/g;
-const RE_BACKSLASH = /\\([\\`*_{}[\]()#+\-.!~|<>&"'])/g;
+const RE_BACKSLASH = /\\([\\`*_{}[\]()#+\-.!~=|<>&"'])/g;
+// 형광펜. 코드가 아닌 본문에 쓴 a == b, a==b, a!==b 같은 비교 기호는 바꾸지 않도록
+// 안쪽에 공백이 붙거나 영문·숫자·닫는 괄호 바로 뒤에서 시작하는 ==는 여는 표시로 보지 않는다.
+const RE_MARK = /(?<![A-Za-z0-9_)\]!=])==(?=[^\s=])([\s\S]*?[^\s=])==(?!=)/g;
 
 /**
  * 인라인 문법을 처리한다. 결과에는 아직 맡겨 둔 조각 표시가 남아 있고,
@@ -83,7 +86,7 @@ function inline(text, ctx, store, { links = true } = {}) {
 
   // 1) 이미지: alt 글자에서 마크다운 기호만 걷어 낸다
   s = s.replace(RE_IMAGE, (_, alt, url, title) => {
-    const altText = alt.replace(/[`*_~\\]/g, '');
+    const altText = alt.replace(/[`*_~\\]|==/g, '');
     const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
     return hold(
       `<img src="${escapeHtml(resolve(url, 'image'))}" alt="${escapeHtml(altText)}"${titleAttr} loading="lazy">`
@@ -124,6 +127,7 @@ function inline(text, ctx, store, { links = true } = {}) {
   s = s.replace(/\*(?=\S)([\s\S]*?\S)\*/g, '<em>$1</em>');
   s = s.replace(/(^|[^\p{L}\p{N}_])_(?=\S)([\s\S]*?\S)_(?![\p{L}\p{N}_])/gu, '$1<em>$2</em>');
   s = s.replace(/~~(?=\S)([\s\S]*?\S)~~/g, '<del>$1</del>');
+  s = s.replace(RE_MARK, '<mark>$1</mark>');
 
   return s;
 }
@@ -242,7 +246,7 @@ function renderTable(lines, i, ctx, out) {
   // 짧은 칸(마크다운 기호를 뺀 글자 수 SHORT_CELL 이하)은 줄을 바꾸지 않도록 표시한다 (PLAN.md 9-1절)
   const cell = (tag, text, col) => {
     const raw = text ?? '';
-    const plain = raw.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`~\\]/g, '').trim();
+    const plain = raw.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`~\\]|==/g, '').trim();
     const cls = plain !== '' && Array.from(plain).length <= SHORT_CELL ? ' class="cell-short"' : '';
     const align = aligns[col] ? ` style="text-align: ${aligns[col]}"` : '';
     return `<${tag}${cls}${align}>${renderInline(raw, ctx)}</${tag}>`;

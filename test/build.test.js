@@ -13,11 +13,11 @@ function tempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'my-blog-test-'));
 }
 
-/** 실제 템플릿과 설정을 복사한 임시 프로젝트에 원하는 글만 넣는다. */
+/** 실제 템플릿과 테스트용 설정(test/fixtures/blog.config.json)을 복사한 임시 프로젝트에 원하는 글만 넣는다. */
 function makeProject(posts, { images = [] } = {}) {
   const dir = tempDir();
   fs.cpSync(path.join(PROJECT, 'templates'), path.join(dir, 'templates'), { recursive: true });
-  fs.copyFileSync(path.join(PROJECT, 'blog.config.json'), path.join(dir, 'blog.config.json'));
+  fs.copyFileSync(path.join(__dirname, 'fixtures', 'blog.config.json'), path.join(dir, 'blog.config.json'));
   fs.mkdirSync(path.join(dir, 'posts'));
   fs.mkdirSync(path.join(dir, 'static', 'images'), { recursive: true });
   for (const [name, content] of Object.entries(posts)) fs.writeFileSync(path.join(dir, 'posts', name), content);
@@ -34,8 +34,8 @@ function listFiles(dir) {
 }
 
 /**
- * 예시 글과 이미지 사본(test/fixtures)과 실제 템플릿·static·설정으로 빌드한다.
- * posts/의 글이나 static/의 이미지를 추가하거나 지워도 이 테스트들은 영향을 받지 않는다.
+ * 예시 글과 이미지 ·설정 사본(test/fixtures)과 실제 템플릿·static으로 빌드한다.
+ * posts/의 글, static/의 이미지, 블로그 이름을 바꿔도 이 테스트들은 영향을 받지 않는다.
  */
 function buildSample(t) {
   const dir = tempDir();
@@ -46,7 +46,7 @@ function buildSample(t) {
   for (const name of ['posts', 'static']) {
     fs.cpSync(path.join(__dirname, 'fixtures', name), path.join(dir, name), { recursive: true });
   }
-  fs.copyFileSync(path.join(PROJECT, 'blog.config.json'), path.join(dir, 'blog.config.json'));
+  fs.copyFileSync(path.join(__dirname, 'fixtures', 'blog.config.json'), path.join(dir, 'blog.config.json'));
   const out = path.join(dir, 'dist');
   return { dir, out, result: build({ rootDir: dir, outDir: out }) };
 }

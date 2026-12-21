@@ -13,7 +13,7 @@ const PROJECT = path.resolve(__dirname, '..');
 function makeProject() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'my-blog-dev-'));
   fs.cpSync(path.join(PROJECT, 'templates'), path.join(dir, 'templates'), { recursive: true });
-  fs.copyFileSync(path.join(PROJECT, 'blog.config.json'), path.join(dir, 'blog.config.json'));
+  fs.copyFileSync(path.join(__dirname, 'fixtures', 'blog.config.json'), path.join(dir, 'blog.config.json'));
   fs.mkdirSync(path.join(dir, 'posts'));
   fs.mkdirSync(path.join(dir, 'static', 'images'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'static', 'images', 'a.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');

@@ -1,0 +1,12 @@
+{
+  "title": "내 블로그",
+  "description": "내 블로그 만들기 (Claude Code)",
+  "author": "SongSY",
+  "language": "ko",
+  "siteUrl": "https://songsoyoung.github.io/01_my-blog/",
+  "postsDir": "posts",
+  "staticDir": "static",
+  "templatesDir": "templates",
+  "outDir": "dist",
+  "wordsPerMinute": 500
+}

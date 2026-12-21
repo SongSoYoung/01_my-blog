@@ -38,6 +38,8 @@
   --color-tag-bg: #eef2fb;
   --color-tag-text: #2a52b8;
   --color-selection: #cfdcf8;
+  --color-mark-bg: #fff0a3;
+  --color-mark-text: #14171c;
   --color-scroll-shadow: rgba(20, 23, 28, 0.18);
 
   color-scheme: light;
@@ -63,6 +65,8 @@
   --color-tag-bg: #1e2940;
   --color-tag-text: #a9c3ff;
   --color-selection: #2d4170;
+  --color-mark-bg: #4a3c0c;
+  --color-mark-text: #fff6d1;
   --color-scroll-shadow: rgba(0, 0, 0, 0.65);
 
   color-scheme: dark;
@@ -83,6 +87,8 @@
     --color-tag-bg: #1e2940;
     --color-tag-text: #a9c3ff;
     --color-selection: #2d4170;
+    --color-mark-bg: #4a3c0c;
+    --color-mark-text: #fff6d1;
     --color-scroll-shadow: rgba(0, 0, 0, 0.65);
 
     color-scheme: dark;
@@ -537,6 +543,17 @@ img {
 
 .post-content p > img:only-child {
   margin-block: 0;
+}
+
+/* 형광펜: ==글자== */
+.post-content mark {
+  padding: 0.1em 0.2em;
+  border-radius: 3px;
+  background: var(--color-mark-bg);
+  color: var(--color-mark-text);
+  /* 줄이 바뀌어도 양쪽 끝의 여백과 둥근 모서리를 유지한다 */
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 /* 인라인 코드 */

@@ -44,6 +44,25 @@ test('한글 조사가 바로 붙어도 강조된다', () => {
   assert.equal(md('**블로그**를 만들어요'), '<p><strong>블로그</strong>를 만들어요</p>');
 });
 
+test('형광펜: 조사 연결, 다른 문법과 함께, 줄바꿈', () => {
+  assert.equal(md('==중요한 부분==은 여기'), '<p><mark>중요한 부분</mark>은 여기</p>');
+  assert.equal(md('이것은==중요==하고 "==둘=="'), '<p>이것은<mark>중요</mark>하고 &quot;<mark>둘</mark>&quot;</p>');
+  assert.equal(md('==**굵게**== **==반대로==**'), '<p><mark><strong>굵게</strong></mark> <strong><mark>반대로</mark></strong></p>');
+  assert.equal(md('==[링크](a.html)와 `코드`=='), '<p><mark><a href="a.html">링크</a>와 <code>코드</code></mark></p>');
+  assert.equal(md('==첫 줄\n둘째 줄=='), '<p><mark>첫 줄\n둘째 줄</mark></p>');
+  assert.equal(md('==<b>=='), '<p><mark>&lt;b&gt;</mark></p>');
+});
+
+test('형광펜: 비교 기호, 코드, 주소, 이스케이프는 그대로', () => {
+  for (const text of ['a == b 그리고 c == d', 'a==b 그리고 c==d', 'a===b, c===d', 'a!==b, c!==d', '=====', '== 공백 ==', '====', '==안 닫음']) {
+    assert.equal(md(text), `<p>${text}</p>`);
+  }
+  assert.equal(md('`==코드==`'), '<p><code>==코드==</code></p>');
+  assert.match(md('```\n==코드==\n```'), />==코드==/);
+  assert.match(md('https://a.com/?q==x== 끝'), /href="https:\/\/a\.com\/\?q==x=="/);
+  assert.equal(md('\\==글자=='), '<p>==글자==</p>');
+});
+
 test('단어 안의 밑줄(snake_case)은 강조가 아니다', () => {
   assert.equal(md('my_var_name'), '<p>my_var_name</p>');
 });
