@@ -40,6 +40,12 @@
   --color-selection: #cfdcf8;
   --color-mark-bg: #fff0a3;
   --color-mark-text: #14171c;
+  --color-tok-comment: #5f6873;
+  --color-tok-keyword: #8250c4;
+  --color-tok-string: #1a6b38;
+  --color-tok-number: #a04100;
+  --color-tok-name: #1f5bb8;
+  --color-tok-attr: #0b6877;
   --color-scroll-shadow: rgba(20, 23, 28, 0.18);
 
   color-scheme: light;
@@ -67,6 +73,12 @@
   --color-selection: #2d4170;
   --color-mark-bg: #4a3c0c;
   --color-mark-text: #fff6d1;
+  --color-tok-comment: #929ba7;
+  --color-tok-keyword: #c8a4ff;
+  --color-tok-string: #8fd19e;
+  --color-tok-number: #f0ae72;
+  --color-tok-name: #86b6ff;
+  --color-tok-attr: #74cfdc;
   --color-scroll-shadow: rgba(0, 0, 0, 0.65);
 
   color-scheme: dark;
@@ -89,6 +101,12 @@
     --color-selection: #2d4170;
     --color-mark-bg: #4a3c0c;
     --color-mark-text: #fff6d1;
+    --color-tok-comment: #929ba7;
+    --color-tok-keyword: #c8a4ff;
+    --color-tok-string: #8fd19e;
+    --color-tok-number: #f0ae72;
+    --color-tok-name: #86b6ff;
+    --color-tok-attr: #74cfdc;
     --color-scroll-shadow: rgba(0, 0, 0, 0.65);
 
     color-scheme: dark;
@@ -611,6 +629,14 @@ img {
   font-size: inherit;
   word-break: normal;
 }
+
+/* 코드 색칠: src/highlight.js가 빌드할 때 붙이는 종류별 색 (PLAN.md 14-2절) */
+.tok-comment { color: var(--color-tok-comment); }
+.tok-keyword { color: var(--color-tok-keyword); }
+.tok-string { color: var(--color-tok-string); }
+.tok-number { color: var(--color-tok-number); }
+.tok-name { color: var(--color-tok-name); }
+.tok-attr { color: var(--color-tok-attr); }
 
 /* 표: 짧은 칸은 한 줄로, 긴 문장은 칸 안에서 줄바꿈 */
 .table-wrap {

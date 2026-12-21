@@ -21,6 +21,8 @@
  *   바꿀 때 쓴다. 빌드 스크립트가 글 페이지 위치에 맞게 상대 경로를 맞춰 준다.
  */
 
+const { tokenize } = require('./highlight');
+
 // ---------------------------------------------------------------------------
 // 공통 도구
 // ---------------------------------------------------------------------------
@@ -175,6 +177,14 @@ const SHORT_CELL = 12; // 표에서 이 글자 수 이하인 칸은 한 줄로 �
 
 const isBlank = (line) => line.trim() === '';
 const indentOf = (line) => line.match(/^ */)[0].length;
+
+/** 코드 블록 안쪽. 지원하는 언어면 종류별로 <span class="tok-종류">를 붙인다. */
+function renderCode(code, lang) {
+  const tokens = tokenize(code, lang) || [['', code]];
+  return tokens
+    .map(([type, text]) => (type ? `<span class="tok-${type}">${escapeHtml(text)}</span>` : escapeHtml(text)))
+    .join('');
+}
 
 function isFenceClose(line, fence) {
   const m = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
@@ -388,7 +398,7 @@ function renderBlocks(lines, ctx, tight = false) {
       }
       i++; // 닫는 줄 (없으면 문서 끝까지 코드)
       const cls = lang ? ` class="language-${escapeHtml(lang)}"` : '';
-      out.push(`<pre><code${cls}>${escapeHtml(body.join('\n'))}</code></pre>`);
+      out.push(`<pre><code${cls}>${renderCode(body.join('\n'), lang)}</code></pre>`);
       continue;
     }
 

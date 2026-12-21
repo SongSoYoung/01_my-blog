@@ -194,7 +194,7 @@ test('목록 다음 문단은 빈 줄로 끝난다', () => {
 test('코드 블록: 언어 클래스, 이스케이프, 안쪽 문법 무시', () => {
   assert.equal(
     md('```js\nconst a = 1 < 2; // **x**\n```'),
-    '<pre><code class="language-js">const a = 1 &lt; 2; // **x**</code></pre>'
+    '<pre><code class="language-js"><span class="tok-keyword">const</span> a = <span class="tok-number">1</span> &lt; <span class="tok-number">2</span>; <span class="tok-comment">// **x**</span></code></pre>'
   );
 });
 
